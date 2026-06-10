@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#3d6b47">
+  <title>أذكاري ✦</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600;700&display=swap">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#f4f7f0;}
+    #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f4f7f0;color:#3d6b47;font-family:"Noto Naskh Arabic",serif;gap:16px;z-index:9999;}
+    .spin{width:44px;height:44px;border:3px solid #c8d8c0;border-top-color:#3d6b47;border-radius:50%;animation:spin 0.9s linear infinite;}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    input::placeholder{color:#6a7a6288;}
+    option{background:#fff;color:#1e2e1e;}
+  </style>
+</head>
+<body>
+  <div id="splash">
+    <div class="spin"></div>
+    <div style="font-size:22px;font-weight:bold">أذكاري ✦</div>
+    <div style="font-size:12px;color:#6a7a62">جاري التحميل...</div>
+  </div>
+  <div id="root"></div>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    const SK = "azkaree_v4";
+    const { useState, useEffect } = React;
+    function startApp() {
+      try {
+        const src = document.getElementById('app').textContent;
+        const out = Babel.transform(src, {presets:['react']}).code;
+        eval(out);
+        document.getElementById('splash').remove();
+        ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(AzkareeApp));
+      } catch(e) {
+        document.getElementById('splash').innerHTML = '<div style="padding:20px;color:#8b3030;text-align:center;font-family:sans-serif">خطأ: ' + e.message + '<br><br><button onclick="location.reload()" style="padding:10px 20px;background:#3d6b47;color:white;border:none;border-radius:10px;font-size:16px;cursor:pointer">إعادة المحاولة</button></div>';
+      }
+    }
+    // Wait for all scripts to load
+    window.addEventListener('load', startApp);
+  </script>
+  <script id="app" type="text/plain">
+
+// ── Hijri Date (corrected with offset) ──
+function toHijri(date) {
+  const d = date || new Date();
+  let y = d.getFullYear(), m = d.getMonth()+1, day = d.getDate();
+  let jd = Math.floor((14+m-1)/12);
+  let a = y + 4800 - jd;
+  let b = m + 12*jd - 3;
+  let jdn = day + Math.floor((153*b+2)/5) + 365*a + Math.floor(a/4) - Math.floor(a/100) + Math.floor(a/400) - 32045;
+  let l = jdn - 1948440 + 10632;
+  let n = Math.floor((l-1)/10631);
+  l = l - 10631*n + 354;
+  let j = Math.floor((10985-l)/5316)*Math.floor((50*l)/17719) + Math.floor(l/5670)*Math.floor((43*l)/15238);
+  l = l - Math.floor((30-j)/15)*Math.floor((17719*j)/50) - Math.floor(j/16)*Math.floor((15238*j)/43) + 29;
+  let hm = Math.floor((24*l)/709);
+  let hd = l - Math.floor((709*hm)/24);
+  let hy = 30*n + j - 30;
+  // apply correction offset stored in localStorage
+  const offset = parseInt(localStorage.getItem("hijri_offset")||"0");
+  hd += offset;
+  if (hd > 30) { hd -= 30; hm++; if(hm>12){hm=1;hy++;} }
+  if (hd < 1)  { hm--; if(hm<1){hm=12;hy--;} hd += 30; }
+  return { y: hy, m: hm, d: hd };
+}
+const HM = ["محرم","صفر","ربيع الأول","ربيع الآخر","جمادى الأولى","جمادى الآخرة","رجب","شعبان","رمضان","شوال","ذو القعدة","ذو الحجة"];
+function hijriStr() { const h = toHijri(); return `${h.d} ${HM[h.m-1]} ${h.y} هـ`; }
+
+// ── Sound Engine ──
+let activeSoundStop = null; // reference to stop current looping sound
+
+function stopActiveSound() {
+  if (activeSoundStop) { try { activeSoundStop(); } catch(e){} activeSoundStop = null; }
+}
+
+function playSound(type="bell", mode="once") {
+  // mode: "once" | "repeat" | "minute" | "stop"
+  if (type==="stop" || mode==="stop") { stopActiveSound(); return; }
+  if (type==="custom_url") return; // handled separately
+  stopActiveSound();
+  if (type==="none") return;
+
+  const makeCtx = () => new (window.AudioContext||window.webkitAudioContext)();
+
+  const soundFns = {
+    bell: (ctx, t=0) => {
+      [523,659,784,1046].forEach((freq,i)=>{
+        const o=ctx.createOscillator(), g=ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value=freq; o.type="sine";
+        const st=t+i*0.22;
+        g.gain.setValueAtTime(0,st);
+        g.gain.linearRampToValueAtTime(0.35,st+0.05);
+        g.gain.exponentialRampToValueAtTime(0.001,st+1.2);
+        o.start(st); o.stop(st+1.3);
+      });
+      return 1.2;
+    },
+    tasbih: (ctx, t=0) => {
+      [1200,900].forEach((freq,i)=>{
+        const o=ctx.createOscillator(), g=ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value=freq; o.type="sine";
+        const st=t+i*0.1;
+        g.gain.setValueAtTime(0.4,st);
+        g.gain.exponentialRampToValueAtTime(0.001,st+0.15);
+        o.start(st); o.stop(st+0.18);
+      });
+      return 0.4;
+    },
+    simple: (ctx, t=0) => {
+      const o=ctx.createOscillator(), g=ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value=660; o.type="triangle";
+      g.gain.setValueAtTime(0.4,t);
+      g.gain.linearRampToValueAtTime(0.5,t+0.1);
+      g.gain.exponentialRampToValueAtTime(0.001,t+0.8);
+      o.start(t); o.stop(t+0.9);
+      return 0.9;
+    },
+  };
+
+  const fn = soundFns[type] || soundFns.bell;
+
+  try {
+    if (mode==="once") {
+      const ctx = makeCtx();
+      fn(ctx, ctx.currentTime);
+    } else if (mode==="repeat") {
+      const ctx = makeCtx();
+      let stopped = false;
+      const dur = fn(ctx, ctx.currentTime) + 0.4;
+      let t = ctx.currentTime + dur;
+      const schedule = () => {
+        if (stopped) return;
+        fn(ctx, t);
+        t += dur;
+        setTimeout(schedule, (dur)*1000 - 50);
+      };
+      setTimeout(schedule, dur*1000 - 50);
+      activeSoundStop = () => { stopped = true; try{ctx.close();}catch(e){} };
+    } else if (mode==="minute") {
+      const ctx = makeCtx();
+      let stopped = false;
+      fn(ctx, ctx.currentTime);
+      const iv = setInterval(()=>{ if(stopped) return; const c=makeCtx(); fn(c,c.currentTime); }, 60000);
+      activeSoundStop = () => { stopped=true; clearInterval(iv); try{ctx.close();}catch(e){} };
+    }
+  } catch(e){ console.log("sound err",e); }
+}
+
+// ── Data ──
+const DEFAULT_AZKAR = [
+  { id:"a1", text:"استغفر الله", category:"known", defaultCount:100, days:"daily" },
+  { id:"a2", text:"اللهم صل على النبي ﷺ", category:"known", defaultCount:100, days:"daily" },
+  { id:"a3", text:"حسبي الله ونعم الوكيل", category:"known", defaultCount:100, days:"daily" },
+  { id:"a4", text:"لا حول ولا قوة إلا بالله", category:"known", defaultCount:100, days:"daily" },
+  { id:"a5", text:"لا إله إلا أنت سبحانك", category:"known", defaultCount:100, days:"daily" },
+  { id:"a6", text:"الحمد لله", category:"known", defaultCount:100, days:"daily" },
+  { id:"b1", text:"اللهم عافنا واعف عنا", category:"personal", defaultCount:100, days:"daily" },
+  { id:"b2", text:"اللهم اقض عني", category:"personal", defaultCount:100, days:"daily" },
+  { id:"b3", text:"اللهم اقض عنا", category:"personal", defaultCount:100, days:"daily" },
+  { id:"b4", text:"اسم الله:", category:"personal", defaultCount:100, days:"daily", customName:true },
+  { id:"c1", text:"صلاة الضحى", category:"prayer", defaultCount:1, days:"daily", type:"check" },
+  { id:"c2", text:"الركعتين", category:"prayer", defaultCount:1, days:"daily", type:"check" },
+  { id:"c3", text:"الشفع والوتر", category:"prayer", defaultCount:1, days:"daily", type:"check" },
+  { id:"c4", text:"صلاة الشكر", category:"prayer", defaultCount:1, days:"daily", type:"check" },
+  { id:"c5", text:"سورة البقرة", category:"quran", defaultCount:1, days:"daily", type:"check" },
+  { id:"c6", text:"سورة يس", category:"quran", defaultCount:1, days:"daily", type:"check" },
+  { id:"d1", text:"الألطاف", category:"friday", defaultCount:1, days:"friday", type:"check", details:"ورد الألطاف الشاذلي" },
+  { id:"d2", text:"الإحياء", category:"friday", defaultCount:1, days:"friday", type:"check", details:"ورد الإحياء" },
+  { id:"d3", text:"ورد البحر", category:"friday", defaultCount:1, days:"friday", type:"check", details:"ورد البحر الشاذلي" },
+];
+
+const CATEGORIES = {
+  known:    { label:"أذكار معروفة", icon:"📿", color:"#4a7c59" },
+  personal: { label:"أذكار خاصة",  icon:"🤲", color:"#5a8a6a" },
+  prayer:   { label:"صلاة",         icon:"🕌", color:"#6b7a3a" },
+  quran:    { label:"قرآن",         icon:"📖", color:"#3a6b5a" },
+  friday:   { label:"أذكار الجمعة", icon:"✨", color:"#7a6b3a" },
+  period:   { label:"أذكار فترات",  icon:"⏳", color:"#5a7a3a" },
+};
+
+const DAYS_AR = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+const DAYS_OPTS = [
+  {v:"daily", l:"يومياً"},
+  {v:"friday", l:"الجمعة فقط"},
+  {v:"sat", l:"السبت"},
+  {v:"sun", l:"الأحد"},
+  {v:"custom", l:"أيام محددة"},
+];
+const WEEKDAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+
+function getTodayKey() { return new Date().toISOString().split("T")[0]; }
+function formatDateAr(ds) {
+  const d = new Date(ds);
+  return `${DAYS_AR[d.getDay()]} ${d.getDate()} ${MONTHS_AR[d.getMonth()]} ${d.getFullYear()}`;
+}
+function isFriday() { return new Date().getDay()===5; }
+function todayDayIndex() { return new Date().getDay(); }
+
+function isZikrActiveToday(zikr) {
+  const dow = todayDayIndex();
+  if (zikr.days==="daily") return true;
+  if (zikr.days==="friday") return dow===5;
+  if (zikr.days==="sat") return dow===6;
+  if (zikr.days==="sun") return dow===0;
+  if (zikr.days==="custom" && Array.isArray(zikr.customDays)) return zikr.customDays.includes(dow);
+  return true;
+}
+
+// ── Daily Wisdom ──
+const WISDOM = [
+  { text: "إِنَّ مَعَ الْعُسْرِ يُسْرًا", source: "سورة الشرح: ٦", type: "quran" },
+  { text: "وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ", source: "سورة الطلاق: ٣", type: "quran" },
+  { text: "وَاسْتَعِينُوا بِالصَّبْرِ وَالصَّلَاةِ", source: "سورة البقرة: ٤٥", type: "quran" },
+  { text: "وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ", source: "سورة البقرة: ١٨٦", type: "quran" },
+  { text: "فَاذْكُرُونِي أَذْكُرْكُمْ وَاشْكُرُوا لِي وَلَا تَكْفُرُونِ", source: "سورة البقرة: ١٥٢", type: "quran" },
+  { text: "أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ", source: "سورة الرعد: ٢٨", type: "quran" },
+  { text: "إِنَّ اللَّهَ مَعَ الصَّابِرِينَ", source: "سورة البقرة: ١٥٣", type: "quran" },
+  { text: "وَقُل رَّبِّ زِدْنِي عِلْمًا", source: "سورة طه: ١١٤", type: "quran" },
+  { text: "عجبًا لأمر المؤمن، إن أمره كله خير، وليس ذلك لأحد إلا للمؤمن؛ إن أصابته سرّاء شكر فكان خيرًا له، وإن أصابته ضرّاء صبر فكان خيرًا له", source: "صحيح مسلم", type: "hadith" },
+  { text: "من سلك طريقًا يلتمس فيه علمًا، سهّل الله له به طريقًا إلى الجنة", source: "صحيح مسلم", type: "hadith" },
+  { text: "المؤمن القوي خير وأحب إلى الله من المؤمن الضعيف، وفي كل خير", source: "صحيح مسلم", type: "hadith" },
+  { text: "أحب الأعمال إلى الله أدومها وإن قل", source: "متفق عليه", type: "hadith" },
+  { text: "اتق الله حيثما كنت، وأتبع السيئة الحسنة تمحها، وخالق الناس بخلق حسن", source: "الترمذي", type: "hadith" },
+  { text: "لا يؤمن أحدكم حتى يحب لأخيه ما يحب لنفسه", source: "متفق عليه", type: "hadith" },
+  { text: "كن في الدنيا كأنك غريب أو عابر سبيل", source: "صحيح البخاري", type: "hadith" },
+  { text: "ما نقصت صدقة من مال", source: "صحيح مسلم", type: "hadith" },
+  { text: "الكلمة الطيبة صدقة", source: "متفق عليه", type: "hadith" },
+  { text: "إن الله جميل يحب الجمال", source: "صحيح مسلم", type: "hadith" },
+  { text: "خيركم من تعلّم القرآن وعلّمه", source: "صحيح البخاري", type: "hadith" },
+  { text: "ازهد في الدنيا يحبك الله، وازهد فيما في أيدي الناس يحبك الناس", source: "ابن ماجه", type: "hadith" },
+  { text: "من كان آخر كلامه لا إله إلا الله دخل الجنة", source: "أبو داود", type: "hadith" },
+  { text: "القلوب أوعية، فخيرها أوعاها للخير", source: "حكمة", type: "wisdom" },
+  { text: "لا تحزن، إن الله معنا", source: "سورة التوبة: ٤٠", type: "quran" },
+  { text: "رب اشرح لي صدري ويسر لي أمري", source: "سورة طه: ٢٥-٢٦", type: "quran" },
+  { text: "حسبنا الله ونعم الوكيل", source: "سورة آل عمران: ١٧٣", type: "quran" },
+  { text: "من أحسن في هذه الدنيا فله حسنة، ومن أساء فعليه سيئة", source: "سورة الجاثية: ١٥", type: "quran" },
+  { text: "ولسوف يعطيك ربك فترضى", source: "سورة الضحى: ٥", type: "quran" },
+  { text: "وبشر الصابرين", source: "سورة البقرة: ١٥٥", type: "quran" },
+  { text: "إنما الأعمال بالنيات", source: "متفق عليه", type: "hadith" },
+  { text: "الدنيا سجن المؤمن وجنة الكافر", source: "صحيح مسلم", type: "hadith" },
+];
+
+function getDailyWisdom() {
+  const dayOfYear = Math.floor((new Date() - new Date(new Date().getFullYear(),0,0)) / 86400000);
+  return WISDOM[dayOfYear % WISDOM.length];
+}
+
+
+function load() { try { return JSON.parse(localStorage.getItem(SK)||"{}"); } catch { return {}; } }
+function persist(d) { try { localStorage.setItem(SK, JSON.stringify(d)); } catch {} }
+
+// SVG icons
+const CheckSVG = ({s=18}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
+const StatsSVG = ({s=18}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>;
+const BellSVG = ({s=16,filled=false}) => <svg width={s} height={s} viewBox="0 0 24 24" fill={filled?"currentColor":"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>;
+const HomeSVG = ({s=18}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>;
+const PlusSVG = ({s=18}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>;
+const ResetSVG = ({s=14}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.5"/></svg>;
+const ChevSVG = ({s=16,open}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{transform:open?"rotate(180deg)":"rotate(0)",transition:"transform 0.3s"}}><polyline points="6 9 12 15 18 9"/></svg>;
+const TrashSVG = ({s=15}) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>;
+
+// Theme — olive/green
+const T = {
+  bg:       "#f4f7f0",
+  bg2:      "#e8f0e4",
+  card:     "#ffffff",
+  border:   "#c8d8c0",
+  green:    "#3d6b47",
+  greenDk:  "#1a3322",
+  titleClr: "#0f2518",
+  olive:    "#6b7a3a",
+  text:     "#1e2e1e",
+  muted:    "#6a7a62",
+  shadow:   "rgba(60,100,60,0.12)",
+  accent:   "#4a7c59",
+};
+
+function AzkareeApp() {
+  const [screen, setScreen] = useState("home");
+  const [data, setData] = useState(() => {
+    const s = load();
+    return {
+      azkar: s.azkar || DEFAULT_AZKAR,
+      log: s.log || {},
+      completed: s.completed || {},
+      customNames: s.customNames || {},
+      goals: s.goals || {},
+      periods: s.periods || [],
+      manualDone: s.manualDone || {},
+    };
+  });
+  const [openCat, setOpenCat] = useState("known");
+  const [pulse, setPulse] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [editVal, setEditVal] = useState("");
+  const [showWisdom, setShowWisdom] = useState(true);
+  const [selectedPastDay, setSelectedPastDay] = useState(null); // dateKey for past editing
+  const [showReminders, setShowReminders] = useState(false);
+  const [reminders, setReminders] = useState(() => { try { return JSON.parse(localStorage.getItem("azkaree_reminders")||"[]"); } catch { return []; } });
+  const [reminderForm, setReminderForm] = useState({ zikrId:"", time:"08:00", label:"", sound:"bell", playMode:"once" });
+  const [notifPerm, setNotifPerm] = useState(() => (typeof Notification!=="undefined" ? Notification.permission : "default"));
+  const [hijriOffset, setHijriOffset] = useState(() => parseInt(localStorage.getItem("hijri_offset")||"0"));
+  const customSoundRef = { url: null }; // holds uploaded audio URL
+
+  useEffect(() => { try { localStorage.setItem("azkaree_reminders", JSON.stringify(reminders)); } catch {} }, [reminders]);
+  useEffect(() => { localStorage.setItem("hijri_offset", String(hijriOffset)); }, [hijriOffset]);
+
+  async function requestNotifPerm() {
+    if (typeof Notification==="undefined") return;
+    const p = await Notification.requestPermission();
+    setNotifPerm(p);
+  }
+
+  function addReminder() {
+    if (!reminderForm.time) return;
+    const id = "r" + Date.now();
+    const zikr = data.azkar.find(a=>a.id===reminderForm.zikrId);
+    const label = reminderForm.label || (zikr ? zikr.text : "تذكير الذكر");
+    setReminders(prev => [...prev, { id, zikrId: reminderForm.zikrId, time: reminderForm.time, label, active: true, sound: reminderForm.sound||"bell", playMode: reminderForm.playMode||"once", customUrl: reminderForm.customUrl||null }]);
+    setReminderForm({ zikrId:"", time:"08:00", label:"", sound:"bell", playMode:"once" });
+  }
+
+  function deleteReminder(id) { stopActiveSound(); setReminders(prev=>prev.filter(r=>r.id!==id)); }
+  function toggleReminder(id) { setReminders(prev=>prev.map(r=>r.id===id?{...r,active:!r.active}:r)); }
+  function updateReminderSound(id, sound) { setReminders(prev=>prev.map(r=>r.id===id?{...r,sound}:r)); }
+  function updateReminderMode(id, playMode) { setReminders(prev=>prev.map(r=>r.id===id?{...r,playMode}:r)); }
+
+  function playReminderSound(r) {
+    if (r.sound==="custom" && r.customUrl) {
+      stopActiveSound();
+      const audio = new Audio(r.customUrl);
+      audio.loop = r.playMode==="repeat";
+      audio.play();
+      activeSoundStop = ()=>{ audio.pause(); audio.currentTime=0; };
+      if (r.playMode==="minute") {
+        const iv = setInterval(()=>{ const a2=new Audio(r.customUrl); a2.play(); }, 60000);
+        activeSoundStop = ()=>{ audio.pause(); clearInterval(iv); };
+      }
+    } else {
+      playSound(r.sound||"bell", r.playMode||"once");
+    }
+  }
+
+  function handleCustomSoundUpload(e, forReminderId) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    if (forReminderId) {
+      setReminders(prev=>prev.map(r=>r.id===forReminderId?{...r,sound:"custom",customUrl:url}:r));
+    } else {
+      setReminderForm(f=>({...f, sound:"custom", customUrl:url}));
+    }
+  }
+
+  // Play sound using Web Audio API
+  function playSound(type="bell") {
+    try {
+      const ctx = new (window.AudioContext||window.webkitAudioContext)();
+      if (type==="bell") {
+        // soft bell tone
+        [523,659,784].forEach((freq,i)=>{
+          const o=ctx.createOscillator(), g=ctx.createGain();
+          o.connect(g); g.connect(ctx.destination);
+          o.frequency.value=freq; o.type="sine";
+          g.gain.setValueAtTime(0,ctx.currentTime+i*0.18);
+          g.gain.linearRampToValueAtTime(0.3,ctx.currentTime+i*0.18+0.05);
+          g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+i*0.18+0.8);
+          o.start(ctx.currentTime+i*0.18);
+          o.stop(ctx.currentTime+i*0.18+0.9);
+        });
+      } else if (type==="tasbih") {
+        // soft click like tasbih beads
+        const o=ctx.createOscillator(), g=ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value=1200; o.type="sine";
+        g.gain.setValueAtTime(0.4,ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.12);
+        o.start(ctx.currentTime); o.stop(ctx.currentTime+0.15);
+      } else if (type==="simple") {
+        const o=ctx.createOscillator(), g=ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value=880; o.type="triangle";
+        g.gain.setValueAtTime(0.3,ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4);
+        o.start(ctx.currentTime); o.stop(ctx.currentTime+0.5);
+      }
+    } catch(e){}
+  }
+
+  // Check reminders every minute
+  useEffect(() => {
+    if (notifPerm !== "granted") return;
+    const check = () => {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+      reminders.filter(r=>r.active && r.time===hhmm).forEach(r => {
+        playReminderSound(r);
+        new Notification("أذكاري 🌿", { body: r.label });
+      });
+    };
+    const iv = setInterval(check, 60000);
+    return () => clearInterval(iv);
+  }, [reminders, notifPerm]);
+
+  // Add form state — supports sub-azkar
+  const emptyForm = { text:"", category:"personal", count:100, days:"daily", customDays:[], subAzkar:[] };
+  const [form, setForm] = useState(emptyForm);
+  const [subInput, setSubInput] = useState({ text:"", count:100 });
+
+  // Period form
+  const [showAddPeriod, setShowAddPeriod] = useState(false);
+  const [newPeriod, setNewPeriod] = useState({ text:"", duration:40, count:100 });
+
+  const today = getTodayKey();
+  const todayLog = data.log[today] || {};
+  const todayCompleted = data.completed[today] || {};
+  const todayManual = data.manualDone[today] || {};
+
+  useEffect(() => { persist(data); }, [data]);
+
+  function getTarget(id) { return data.goals[id] || data.azkar.find(a=>a.id===id)?.defaultCount || 100; }
+  function getCount(id) { return todayLog[id] || 0; }
+  function isDone(id) { return !!(todayCompleted[id] || todayManual[id]); }
+
+  function tap(id) {
+    if (isDone(id)) return;
+    const target = getTarget(id);
+    const next = getCount(id)+1;
+    setPulse(id); setTimeout(()=>setPulse(null),220);
+    setData(prev => {
+      const nl = {...prev.log, [today]:{...(prev.log[today]||{}),[id]:next}};
+      const nc = {...prev.completed};
+      if (next>=target) nc[today]={...(nc[today]||{}),[id]:true};
+      return {...prev, log:nl, completed:nc};
+    });
+  }
+
+  function toggleManualDone(id) {
+    setData(prev => {
+      const already = prev.manualDone[today]?.[id];
+      const nm = {...prev.manualDone,[today]:{...(prev.manualDone[today]||{})}};
+      if (already) delete nm[today][id]; else nm[today][id]=true;
+      return {...prev, manualDone:nm};
+    });
+  }
+
+  function toggleCheck(id) {
+    setData(prev => {
+      const done = prev.completed[today]?.[id] || prev.manualDone[today]?.[id];
+      if (done) {
+        const nc={...prev.completed,[today]:{...(prev.completed[today]||{})}};
+        const nm={...prev.manualDone,[today]:{...(prev.manualDone[today]||{})}};
+        delete nc[today][id]; delete nm[today][id];
+        return {...prev,completed:nc,manualDone:nm};
+      } else {
+        const nm={...prev.manualDone,[today]:{...(prev.manualDone[today]||{}),[id]:true}};
+        return {...prev,manualDone:nm};
+      }
+    });
+  }
+
+  function resetZikr(id) {
+    setData(prev => {
+      const nl={...prev.log,[today]:{...(prev.log[today]||{}),[id]:0}};
+      const nc={...prev.completed,[today]:{...(prev.completed[today]||{})}};
+      const nm={...prev.manualDone,[today]:{...(prev.manualDone[today]||{})}};
+      delete nc[today][id]; delete nm[today][id];
+      return {...prev,log:nl,completed:nc,manualDone:nm};
+    });
+  }
+
+  function saveTarget(id,val) {
+    const n=parseInt(val);
+    if (!isNaN(n)&&n>0) setData(prev=>({...prev,goals:{...prev.goals,[id]:n}}));
+    setEditTarget(null);
+  }
+
+  function saveCustomName(id,val) {
+    setData(prev=>({...prev,customNames:{...prev.customNames,[id]:val}}));
+  }
+
+  function addSubAzkar() {
+    if (!subInput.text.trim()) return;
+    setForm(f=>({...f, subAzkar:[...f.subAzkar,{text:subInput.text,count:subInput.count}]}));
+    setSubInput({text:"",count:100});
+  }
+
+  function addZikr() {
+    if (!form.text.trim()) return;
+    const id="u"+Date.now();
+    const base = { id, text:form.text, category:form.category, defaultCount:form.count, days:form.days };
+    if (form.days==="custom") base.customDays = form.customDays;
+    const newAzkar = [base];
+    // sub-azkar as child entries
+    form.subAzkar.forEach((s,i)=>{
+      newAzkar.push({ id:`${id}_s${i}`, text:`${form.text} — ${s.text}`, category:form.category, defaultCount:s.count, days:form.days, ...(form.days==="custom"?{customDays:form.customDays}:{}) });
+    });
+    setData(prev=>({...prev,azkar:[...prev.azkar,...newAzkar]}));
+    setForm(emptyForm);
+    setScreen("home");
+  }
+
+  function addPeriod() {
+    if (!newPeriod.text.trim()) return;
+    const id="p"+Date.now();
+    setData(prev=>({...prev,periods:[...prev.periods,{id,text:newPeriod.text,startDate:today,duration:newPeriod.duration,count:newPeriod.count}]}));
+    setNewPeriod({text:"",duration:40,count:100});
+    setShowAddPeriod(false);
+  }
+
+  function tapPeriod(id) {
+    const p = data.periods.find(x=>x.id===id);
+    if (!p||isDone(id)) return;
+    const next=(todayLog[id]||0)+1;
+    setPulse(id); setTimeout(()=>setPulse(null),220);
+    setData(prev=>{
+      const nl={...prev.log,[today]:{...(prev.log[today]||{}),[id]:next}};
+      const nc={...prev.completed};
+      if (next>=p.count) nc[today]={...(nc[today]||{}),[id]:true};
+      return {...prev,log:nl,completed:nc};
+    });
+  }
+
+  function getPeriodProg(p) {
+    const start=new Date(p.startDate), now=new Date();
+    const elapsed=Math.max(1,Math.floor((now-start)/86400000)+1);
+    let doneDays=0;
+    for (let i=0;i<elapsed;i++) {
+      const d=new Date(start); d.setDate(d.getDate()+i);
+      const k=d.toISOString().split("T")[0];
+      if (data.completed[k]?.[p.id]||data.manualDone[k]?.[p.id]) doneDays++;
+    }
+    return {elapsed,total:p.duration,daysLeft:Math.max(0,p.duration-elapsed),doneDays,pct:Math.round((doneDays/p.duration)*100)};
+  }
+
+  function getStats(id) {
+    const allDates=Object.keys({...data.log,...data.completed,...data.manualDone}).sort();
+    const done=allDates.filter(d=>data.completed[d]?.[id]||data.manualDone[d]?.[id]).length;
+    const streak=(()=>{let s=0;for(const d of [...allDates].reverse()){if(data.completed[d]?.[id]||data.manualDone[d]?.[id])s++;else break;}return s;})();
+    return {done,missed:allDates.length-done,streak,total:allDates.length};
+  }
+
+  function togglePastDone(dateKey, id) {
+    setData(prev => {
+      const wasDone = prev.manualDone[dateKey]?.[id] || prev.completed[dateKey]?.[id];
+      const nm = { ...prev.manualDone, [dateKey]: { ...(prev.manualDone[dateKey]||{}) }};
+      const nc = { ...prev.completed, [dateKey]: { ...(prev.completed[dateKey]||{}) }};
+      if (wasDone) { delete nm[dateKey][id]; delete nc[dateKey][id]; }
+      else { nm[dateKey][id] = true; }
+      return { ...prev, manualDone: nm, completed: nc };
+    });
+  }
+
+  // Shared styles
+  const cardStyle = { background:T.card, borderRadius:18, border:`1px solid ${T.border}`, boxShadow:`0 2px 10px ${T.shadow}`, overflow:"hidden" };
+  const inputStyle = { width:"100%", background:T.bg2, border:`1.5px solid ${T.border}`, borderRadius:12, color:T.text, padding:"10px 14px", fontSize:15, fontFamily:"inherit", outline:"none", boxSizing:"border-box" };
+  const btnGreen = { width:"100%", padding:"13px", border:"none", background:`linear-gradient(135deg,${T.green},#4a8a5a)`, borderRadius:14, color:"#f0f8f0", fontSize:16, fontWeight:"bold", fontFamily:"inherit", cursor:"pointer", boxShadow:`0 3px 12px rgba(60,107,71,0.3)` };
+  const navStyle = { position:"fixed", bottom:0, left:0, right:0, background:T.card, borderTop:`1.5px solid ${T.border}`, display:"flex", zIndex:99, boxShadow:`0 -3px 16px ${T.shadow}` };
+  const navBtn = (active) => ({ flex:1, padding:"12px 0", border:"none", background:"none", cursor:"pointer", color:active?T.green:T.muted, display:"flex", flexDirection:"column", alignItems:"center", gap:3, fontSize:11, fontFamily:"inherit" });
+
+  // Daily progress
+  const dailyAzkar = data.azkar.filter(a=>a.days==="daily");
+  const doneToday = dailyAzkar.filter(a=>isDone(a.id)).length;
+  const pctToday = dailyAzkar.length?Math.round((doneToday/dailyAzkar.length)*100):0;
+
+  // ── Category section ──
+  function renderCat(catKey) {
+    if (catKey==="friday"&&!isFriday()) return null;
+    const cat = CATEGORIES[catKey];
+    const azkar = data.azkar.filter(a=>a.category===catKey&&isZikrActiveToday(a));
+    if (!azkar.length) return null;
+    const open = openCat===catKey;
+    const catDone = azkar.filter(a=>isDone(a.id)).length;
+
+    return (
+      <div key={catKey} style={{...cardStyle, margin:"10px 14px 0"}}>
+        <div onClick={()=>setOpenCat(open?null:catKey)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"14px 16px",cursor:"pointer",background:open?`${cat.color}14`:"transparent",transition:"background 0.3s"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:18}}>{cat.icon}</span>
+            <span style={{fontSize:15,fontWeight:"bold",color:cat.color}}>{cat.label}</span>
+            <span style={{fontSize:11,color:"#fff",background:catDone===azkar.length?cat.color:T.muted,borderRadius:20,padding:"2px 8px",fontWeight:"bold",transition:"background 0.3s"}}>{catDone}/{azkar.length}</span>
+          </div>
+          <ChevSVG open={open}/>
+        </div>
+
+        {open && azkar.map(zikr=>{
+          const done=isDone(zikr.id);
+          const count=getCount(zikr.id);
+          const target=getTarget(zikr.id);
+          const pct=Math.min((count/target)*100,100);
+          const isCheck=zikr.type==="check";
+          const isPulsing=pulse===zikr.id;
+
+          return (
+            <div key={zikr.id} style={{padding:"14px 16px",borderTop:`1px solid ${T.border}`,display:"flex",alignItems:"center",gap:12,background:done?`${cat.color}0d`:T.card,transform:isPulsing?"scale(0.985)":"scale(1)",transition:"all 0.2s"}}>
+              {/* LEFT: text + counter/progress */}
+              <div style={{flex:1,minWidth:0}}>
+                {zikr.customName
+                  ? <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                      <span style={{fontSize:16,color:T.text}}>{zikr.text}</span>
+                      <input style={{...inputStyle,width:120,padding:"3px 10px",fontSize:14}} placeholder="اسم الله..." value={data.customNames[zikr.id]||""} onChange={e=>saveCustomName(zikr.id,e.target.value)}/>
+                    </div>
+                  : <div style={{fontSize:16,color:T.text,lineHeight:1.5}}>{zikr.text}</div>
+                }
+                {!isCheck&&(
+                  <>
+                    <div style={{fontSize:13,color:done?cat.color:T.muted,marginTop:5,fontWeight:done?"bold":"normal",display:"flex",alignItems:"center",gap:6}}>
+                      <span style={{fontSize:16,fontWeight:"bold",color:cat.color}}>{count}</span>
+                      <span style={{color:T.muted}}>/</span>
+                      {editTarget===zikr.id
+                        ? <input autoFocus style={{...inputStyle,width:55,padding:"1px 6px",display:"inline",fontSize:13}} value={editVal} onChange={e=>setEditVal(e.target.value)} onBlur={()=>saveTarget(zikr.id,editVal)} onKeyDown={e=>e.key==="Enter"&&saveTarget(zikr.id,editVal)}/>
+                        : <span onClick={()=>{setEditTarget(zikr.id);setEditVal(String(target));}} style={{cursor:"pointer",color:T.muted,fontSize:13}}>{target} <span style={{fontSize:10}}>✏️</span></span>
+                      }
+                      {done && <span style={{color:cat.color,fontSize:12}}>✓ مكتمل</span>}
+                    </div>
+                    <div style={{height:3,borderRadius:2,background:T.border,marginTop:5}}>
+                      <div style={{height:"100%",width:`${pct}%`,background:cat.color,borderRadius:2,transition:"width 0.35s"}}/>
+                    </div>
+                  </>
+                )}
+                {zikr.details&&<div style={{fontSize:11,color:T.muted,marginTop:3}}>{zikr.details}</div>}
+                {/* reset small */}
+                {(count>0||done)&&<button onClick={()=>resetZikr(zikr.id)} style={{background:"none",border:"none",cursor:"pointer",color:T.muted,padding:"2px 0",fontSize:11,fontFamily:"inherit",display:"flex",alignItems:"center",gap:3,marginTop:4}}><ResetSVG s={11}/> إعادة</button>}
+              </div>
+
+              {/* RIGHT: big circular button — same style for ALL */}
+              <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4,flexShrink:0}}>
+                <button
+                  onClick={()=> isCheck ? toggleCheck(zikr.id) : (done ? null : tap(zikr.id))}
+                  style={{
+                    width:60, height:60, borderRadius:"50%",
+                    border:`2.5px solid ${done ? cat.color : T.border}`,
+                    background: done ? `${cat.color}20` : T.bg2,
+                    color: done ? cat.color : T.text,
+                    cursor: done && !isCheck ? "default" : "pointer",
+                    display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center",
+                    gap:1, transition:"all 0.2s",
+                    boxShadow: done ? `0 0 0 3px ${cat.color}30` : "none",
+                    fontSize:11, fontFamily:"inherit", fontWeight:"bold",
+                  }}>
+                  {done
+                    ? <><CheckSVG s={22}/></>
+                    : <><span style={{fontSize:18,lineHeight:1}}>◉</span><span style={{fontSize:10,marginTop:1}}>اضغط</span></>
+                  }
+                </button>
+                {/* manual done for counter type */}
+                {!isCheck && !done && (
+                  <button onClick={()=>toggleManualDone(zikr.id)} style={{fontSize:10,color:T.muted,background:"none",border:`1px dashed ${T.border}`,borderRadius:8,padding:"2px 7px",cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>✓ أنجزت</button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // ── STATS ──
+  if (screen==="stats") return (
+    <div style={{minHeight:"100vh",background:T.bg,color:T.text,fontFamily:"'Noto Naskh Arabic','Traditional Arabic',serif",direction:"rtl",paddingBottom:80}}>
+      <div style={{padding:"26px 20px 16px",textAlign:"center",background:T.card,borderBottom:`1px solid ${T.border}`}}>
+        <h1 style={{margin:0,fontSize:24,color:T.titleClr,fontWeight:"bold"}}>أذكاري ✦ إحصائيات</h1>
+        <p style={{margin:"3px 0 0",fontSize:13,color:T.muted}}>{formatDateAr(today)}</p>
+      </div>
+      <div style={{padding:14}}>
+
+        {/* 7-day grid — clickable */}
+        <div style={{...cardStyle,padding:16,marginBottom:14}}>
+          <div style={{fontSize:14,color:T.green,fontWeight:"bold",marginBottom:6}}>آخر ٧ أيام</div>
+          <div style={{fontSize:11,color:T.muted,marginBottom:10}}>اضغط على أي يوم لتصحيح الأذكار</div>
+          <div style={{display:"flex",gap:5}}>
+            {Array.from({length:7},(_,i)=>{
+              const d=new Date(); d.setDate(d.getDate()-(6-i));
+              const k=d.toISOString().split("T")[0];
+              const az=data.azkar.filter(a=>a.days==="daily");
+              const done=az.filter(a=>data.completed[k]?.[a.id]||data.manualDone[k]?.[a.id]).length;
+              const p=az.length?done/az.length:0;
+              const isSelected = selectedPastDay===k;
+              return (
+                <div key={k} style={{flex:1,textAlign:"center"}} onClick={()=>setSelectedPastDay(isSelected?null:k)}>
+                  <div style={{fontSize:10,color:T.muted,marginBottom:4}}>{DAYS_AR[d.getDay()].slice(0,3)}</div>
+                  <div style={{
+                    height:46,borderRadius:10,cursor:"pointer",
+                    background:isSelected?T.green:p===0?T.bg2:`rgba(61,107,71,${0.1+p*0.65})`,
+                    border:k===today?`2px solid ${T.green}`:isSelected?`2px solid ${T.greenDk}`:`1px solid ${T.border}`,
+                    display:"flex",alignItems:"center",justifyContent:"center",
+                    fontSize:11,fontWeight:"bold",
+                    color:isSelected?"#fff":p>0.5?T.greenDk:T.muted,
+                    transition:"all 0.2s",
+                  }}>{Math.round(p*100)}%</div>
+                  <div style={{fontSize:10,color:T.muted,marginTop:3}}>{d.getDate()}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Past day editor */}
+        {selectedPastDay && selectedPastDay !== today && (
+          <div style={{...cardStyle,padding:16,marginBottom:14,border:`2px solid ${T.green}`}}>
+            <div style={{fontSize:14,fontWeight:"bold",color:T.green,marginBottom:4}}>
+              ✏️ تصحيح يوم: {formatDateAr(selectedPastDay)}
+            </div>
+            <div style={{fontSize:11,color:T.muted,marginBottom:12}}>اضغط على الذكر لتغيير حالته في هذا اليوم</div>
+            {data.azkar.filter(a=>a.days==="daily").map(zikr => {
+              const wasDone = !!(data.completed[selectedPastDay]?.[zikr.id] || data.manualDone[selectedPastDay]?.[zikr.id]);
+              const cat = CATEGORIES[zikr.category] || CATEGORIES.personal;
+              return (
+                <div key={zikr.id} onClick={()=>togglePastDone(selectedPastDay, zikr.id)}
+                  style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 12px",marginBottom:6,borderRadius:12,cursor:"pointer",
+                    background: wasDone ? `${cat.color}15` : T.bg2,
+                    border: `1.5px solid ${wasDone ? cat.color : T.border}`,
+                    transition:"all 0.2s",
+                  }}>
+                  <span style={{fontSize:15,color:wasDone?cat.color:T.text}}>
+                    {zikr.customName?(data.customNames[zikr.id]?`اسم الله: ${data.customNames[zikr.id]}`:zikr.text):zikr.text}
+                  </span>
+                  <div style={{width:28,height:28,borderRadius:"50%",border:`2px solid ${wasDone?cat.color:T.border}`,background:wasDone?`${cat.color}25`:"none",display:"flex",alignItems:"center",justifyContent:"center",color:cat.color,flexShrink:0}}>
+                    {wasDone && <CheckSVG s={14}/>}
+                  </div>
+                </div>
+              );
+            })}
+            <button onClick={()=>setSelectedPastDay(null)} style={{...btnGreen,marginTop:8,padding:"10px",fontSize:14}}>✓ حفظ التصحيح</button>
+          </div>
+        )}
+
+        {/* Per-zikr stats */}
+        {data.azkar.filter(a=>a.days==="daily").map(zikr=>{
+          const st=getStats(zikr.id);
+          const cat=CATEGORIES[zikr.category]||CATEGORIES.personal;
+          return (
+            <div key={zikr.id} style={{background:T.card,border:`1px solid ${T.border}`,borderRadius:14,padding:"14px 16px",marginBottom:10,borderRight:`4px solid ${cat.color}`}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <span style={{fontSize:15}}>{zikr.customName?(data.customNames[zikr.id]?`اسم الله: ${data.customNames[zikr.id]}`:"اسم الله"):zikr.text}</span>
+                <span>{cat.icon}</span>
+              </div>
+              <div style={{display:"flex",gap:16,marginTop:10}}>
+                {[["أُنجز",st.done,T.green],["فات",st.missed,"#8b4040"],["متتالي",st.streak,"#5a7a3a"],["إجمالي",st.total,T.muted]].map(([l,v,c])=>(
+                  <div key={l} style={{textAlign:"center"}}>
+                    <div style={{color:c,fontWeight:"bold",fontSize:16}}>{v}</div>
+                    <div style={{color:T.muted,fontSize:11}}>{l}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={navStyle}>
+        <button style={navBtn(false)} onClick={()=>setScreen("home")}><HomeSVG/><span>الرئيسية</span></button>
+        <button style={navBtn(true)}><StatsSVG/><span>الإحصائيات</span></button>
+        <button style={navBtn(false)} onClick={()=>setScreen("add")}><PlusSVG/><span>إضافة</span></button>
+      </div>
+    </div>
+  );
+
+  // ── ADD SCREEN ──
+  if (screen==="add") return (
+    <div style={{minHeight:"100vh",background:T.bg,color:T.text,fontFamily:"'Noto Naskh Arabic','Traditional Arabic',serif",direction:"rtl",paddingBottom:100}}>
+      <div style={{padding:"26px 20px 16px",textAlign:"center",background:T.card,borderBottom:`1px solid ${T.border}`}}>
+        <h1 style={{margin:0,fontSize:22,color:T.green}}>أذكاري ✦ إضافة</h1>
+      </div>
+      <div style={{padding:"14px"}}>
+        <div style={{...cardStyle,padding:16,marginBottom:14}}>
+          <div style={{fontSize:15,fontWeight:"bold",color:T.green,marginBottom:14}}>🌿 ذكر جديد</div>
+
+          {/* main zikr */}
+          <div style={{marginBottom:10}}>
+            <div style={{fontSize:12,color:T.muted,marginBottom:5}}>نص الذكر الرئيسي</div>
+            <input style={inputStyle} placeholder="مثال: استغفر الله" value={form.text} onChange={e=>setForm(f=>({...f,text:e.target.value}))}/>
+          </div>
+
+          <div style={{display:"flex",gap:10,marginBottom:10}}>
+            <div style={{flex:1}}>
+              <div style={{fontSize:12,color:T.muted,marginBottom:5}}>التصنيف</div>
+              <select style={{...inputStyle}} value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value}))}>
+                {Object.entries(CATEGORIES).map(([k,v])=><option key={k} value={k}>{v.icon} {v.label}</option>)}
+              </select>
+            </div>
+            <div style={{flex:1}}>
+              <div style={{fontSize:12,color:T.muted,marginBottom:5}}>عدد المرات</div>
+              <input style={inputStyle} type="number" value={form.count} onChange={e=>setForm(f=>({...f,count:+e.target.value}))}/>
+            </div>
+          </div>
+
+          {/* days */}
+          <div style={{marginBottom:10}}>
+            <div style={{fontSize:12,color:T.muted,marginBottom:5}}>الأيام</div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+              {DAYS_OPTS.map(opt=>(
+                <button key={opt.v} onClick={()=>setForm(f=>({...f,days:opt.v}))} style={{padding:"6px 12px",borderRadius:10,border:`1.5px solid ${form.days===opt.v?T.green:T.border}`,background:form.days===opt.v?`${T.green}18`:T.bg2,color:form.days===opt.v?T.green:T.muted,cursor:"pointer",fontSize:13,fontFamily:"inherit"}}>
+                  {opt.l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* custom days picker */}
+          {form.days==="custom"&&(
+            <div style={{marginBottom:10}}>
+              <div style={{fontSize:12,color:T.muted,marginBottom:6}}>اختر الأيام</div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                {WEEKDAYS.map((d,i)=>{
+                  const active=form.customDays.includes(i);
+                  return (
+                    <button key={i} onClick={()=>setForm(f=>({...f,customDays:active?f.customDays.filter(x=>x!==i):[...f.customDays,i]}))} style={{padding:"6px 10px",borderRadius:10,border:`1.5px solid ${active?T.olive:T.border}`,background:active?`${T.olive}18`:T.bg2,color:active?T.olive:T.muted,cursor:"pointer",fontSize:13,fontFamily:"inherit"}}>
+                      {d}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* sub-azkar section */}
+          <div style={{borderTop:`1px dashed ${T.border}`,paddingTop:12,marginTop:4}}>
+            <div style={{fontSize:13,color:T.green,fontWeight:"bold",marginBottom:10}}>🌱 تفريعات (اختياري)</div>
+            <div style={{fontSize:12,color:T.muted,marginBottom:8}}>أضف تنويعات أو تفريعات للذكر الرئيسي، كل تفريع سيظهر كذكر مستقل تحت نفس التصنيف</div>
+
+            {form.subAzkar.map((s,i)=>(
+              <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:T.bg2,borderRadius:10,padding:"8px 12px",marginBottom:6,fontSize:13}}>
+                <span>{s.text} <span style={{color:T.muted}}>× {s.count}</span></span>
+                <button onClick={()=>setForm(f=>({...f,subAzkar:f.subAzkar.filter((_,j)=>j!==i)}))} style={{background:"none",border:"none",cursor:"pointer",color:T.muted}}><TrashSVG s={13}/></button>
+              </div>
+            ))}
+
+            <div style={{display:"flex",gap:8}}>
+              <input style={{...inputStyle,flex:2}} placeholder="نص التفريع..." value={subInput.text} onChange={e=>setSubInput(p=>({...p,text:e.target.value}))}/>
+              <input style={{...inputStyle,flex:1,minWidth:60}} type="number" value={subInput.count} onChange={e=>setSubInput(p=>({...p,count:+e.target.value}))}/>
+              <button onClick={addSubAzkar} style={{padding:"0 12px",border:`1.5px solid ${T.green}`,borderRadius:12,background:`${T.green}18`,color:T.green,cursor:"pointer",fontSize:18,fontWeight:"bold"}}>+</button>
+            </div>
+          </div>
+
+          <button style={{...btnGreen,marginTop:14}} onClick={addZikr}>✓ إضافة</button>
+          <button style={{...btnGreen,background:T.bg2,color:T.muted,boxShadow:"none",marginTop:8}} onClick={()=>setScreen("home")}>إلغاء</button>
+        </div>
+
+        {/* periods */}
+        <div style={{...cardStyle,padding:16}}>
+          <div style={{fontSize:15,fontWeight:"bold",color:CATEGORIES.period.color,marginBottom:12}}>⏳ أذكار فترات</div>
+          {!showAddPeriod
+            ? <button style={{...btnGreen,background:`${CATEGORIES.period.color}18`,color:CATEGORIES.period.color,boxShadow:"none"}} onClick={()=>setShowAddPeriod(true)}>+ إضافة ذكر فترة</button>
+            : <>
+                <input style={{...inputStyle,marginBottom:8}} placeholder="نص الذكر..." value={newPeriod.text} onChange={e=>setNewPeriod(p=>({...p,text:e.target.value}))}/>
+                <div style={{display:"flex",gap:10,marginBottom:10}}>
+                  <div style={{flex:1}}><div style={{fontSize:11,color:T.muted,marginBottom:4}}>المدة (أيام)</div><input style={inputStyle} type="number" value={newPeriod.duration} onChange={e=>setNewPeriod(p=>({...p,duration:+e.target.value}))}/></div>
+                  <div style={{flex:1}}><div style={{fontSize:11,color:T.muted,marginBottom:4}}>مرات/يوم</div><input style={inputStyle} type="number" value={newPeriod.count} onChange={e=>setNewPeriod(p=>({...p,count:+e.target.value}))}/></div>
+                </div>
+                <button style={btnGreen} onClick={addPeriod}>حفظ</button>
+              </>
+          }
+          {data.periods.map(p=>{
+            const pg=getPeriodProg(p);
+            return (
+              <div key={p.id} style={{marginTop:12,padding:"12px 14px",background:T.bg2,borderRadius:12,border:`1px solid ${T.border}`}}>
+                <div style={{display:"flex",justifyContent:"space-between"}}>
+                  <span style={{fontSize:14}}>{p.text}</span>
+                  <button onClick={()=>setData(prev=>({...prev,periods:prev.periods.filter(x=>x.id!==p.id)}))} style={{background:"none",border:"none",cursor:"pointer",color:T.muted}}><TrashSVG/></button>
+                </div>
+                <div style={{fontSize:11,color:T.muted,marginTop:5}}>{pg.doneDays}/{pg.total} يوم • {pg.daysLeft} متبقي • {pg.pct}%</div>
+                <div style={{height:4,borderRadius:2,background:T.border,marginTop:6}}>
+                  <div style={{height:"100%",width:`${pg.pct}%`,background:CATEGORIES.period.color,borderRadius:2}}/>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div style={navStyle}>
+        <button style={navBtn(false)} onClick={()=>setScreen("home")}><HomeSVG/><span>الرئيسية</span></button>
+        <button style={navBtn(false)} onClick={()=>setScreen("stats")}><StatsSVG/><span>الإحصائيات</span></button>
+        <button style={navBtn(true)}><PlusSVG/><span>إضافة</span></button>
+      </div>
+    </div>
+  );
+
+  // ── HOME ──
+  return (
+    <div style={{minHeight:"100vh",background:T.bg,color:T.text,fontFamily:"'Noto Naskh Arabic','Traditional Arabic',serif",direction:"rtl",paddingBottom:88}}>
+      {/* header */}
+      <div style={{padding:"22px 20px 14px",textAlign:"center",background:T.card,borderBottom:`1px solid ${T.border}`,boxShadow:`0 2px 10px ${T.shadow}`,position:"relative"}}>
+        {/* bell button */}
+        <button onClick={()=>setShowReminders(v=>!v)} style={{position:"absolute",top:20,left:16,background:"none",border:`1.5px solid ${T.border}`,borderRadius:10,padding:"6px 8px",cursor:"pointer",color:reminders.filter(r=>r.active).length>0?T.green:T.muted,display:"flex",alignItems:"center",gap:4,fontSize:12,fontFamily:"inherit"}}>
+          <BellSVG s={16} filled={reminders.filter(r=>r.active).length>0}/>
+          {reminders.filter(r=>r.active).length>0&&<span style={{fontWeight:"bold"}}>{reminders.filter(r=>r.active).length}</span>}
+        </button>
+        <h1 style={{margin:0,fontSize:28,color:T.titleClr,fontWeight:"bold",letterSpacing:"0.02em"}}>أذكاري ✦</h1>
+        <p style={{margin:"3px 0 2px",fontSize:14,color:T.text,fontWeight:"bold"}}>{formatDateAr(today)}</p>
+        <p style={{margin:"0 0 10px",fontSize:12,color:T.olive}}>{hijriStr()}</p>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:T.muted,marginBottom:5}}>
+          <span>تقدم اليوم</span>
+          <span style={{color:pctToday===100?T.green:T.muted,fontWeight:"bold"}}>{doneToday}/{dailyAzkar.length} — {pctToday}%</span>
+        </div>
+        <div style={{height:6,background:T.border,borderRadius:3,overflow:"hidden"}}>
+          <div style={{height:"100%",width:`${pctToday}%`,background:`linear-gradient(90deg,${T.green},#5a9a6a)`,borderRadius:3,transition:"width 0.5s cubic-bezier(0.4,0,0.2,1)"}}/>
+        </div>
+        {pctToday===100&&<div style={{color:T.green,fontSize:13,marginTop:7,fontWeight:"bold"}}>🌿 الحمد لله، أتممت أذكار اليوم</div>}
+      </div>
+
+      {/* Reminders panel */}
+      {showReminders&&(
+        <div style={{margin:"10px 14px 0",...cardStyle,padding:16}}>
+          <div style={{fontSize:15,fontWeight:"bold",color:T.greenDk,marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+            <span>🔔 المنبهات</span>
+            {notifPerm!=="granted"&&(
+              <button onClick={requestNotifPerm} style={{fontSize:12,padding:"5px 10px",border:`1px solid ${T.green}`,borderRadius:8,background:`${T.green}18`,color:T.green,cursor:"pointer",fontFamily:"inherit"}}>تفعيل الإشعارات</button>
+            )}
+            {notifPerm==="granted"&&<span style={{fontSize:11,color:T.green}}>✓ مفعّل</span>}
+          </div>
+
+          {/* existing reminders */}
+          {reminders.map(r=>(
+            <div key={r.id} style={{padding:"10px 12px",background:r.active?`${T.green}0d`:T.bg2,borderRadius:12,marginBottom:8,border:`1px solid ${r.active?T.border:"transparent"}`}}>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <button onClick={()=>toggleReminder(r.id)} style={{width:32,height:32,borderRadius:"50%",border:`2px solid ${r.active?T.green:T.border}`,background:r.active?`${T.green}20`:"none",color:r.active?T.green:T.muted,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                  <BellSVG s={14} filled={r.active}/>
+                </button>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:14,color:r.active?T.text:T.muted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.label}</div>
+                  <div style={{fontSize:11,color:T.muted}}>{r.time} • {r.playMode==="repeat"?"🔁 يتكرر":r.playMode==="minute"?"⏱ كل دقيقة":"مرة واحدة"}</div>
+                </div>
+                <button onClick={()=>playReminderSound(r)} style={{background:"none",border:`1px solid ${T.border}`,borderRadius:8,cursor:"pointer",color:T.green,padding:"4px 8px",fontSize:12,fontFamily:"inherit"}}>▶</button>
+                <button onClick={()=>stopActiveSound()} style={{background:"none",border:`1px solid ${T.border}`,borderRadius:8,cursor:"pointer",color:"#8b4040",padding:"4px 8px",fontSize:12}}>■</button>
+                <button onClick={()=>deleteReminder(r.id)} style={{background:"none",border:"none",cursor:"pointer",color:T.muted,padding:4}}><TrashSVG s={14}/></button>
+              </div>
+              {/* sound type */}
+              <div style={{display:"flex",gap:5,marginTop:8,flexWrap:"wrap"}}>
+                {[["bell","🔔 جرس"],["tasbih","📿 تسبيح"],["simple","🎵 بسيط"],["custom","📁 رفع صوت"],["none","🔕 صامت"]].map(([v,l])=>(
+                  <button key={v} onClick={()=>updateReminderSound(r.id,v)} style={{fontSize:11,padding:"3px 9px",borderRadius:8,border:`1px solid ${(r.sound||"bell")===v?T.green:T.border}`,background:(r.sound||"bell")===v?`${T.green}15`:T.bg2,color:(r.sound||"bell")===v?T.green:T.muted,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>
+                ))}
+              </div>
+              {r.sound==="custom" && (
+                <label style={{display:"block",marginTop:6,fontSize:11,color:T.green,cursor:"pointer",padding:"4px 0"}}>
+                  {r.customUrl?"✓ صوت محمّل — اضغط للتغيير":"📂 اختر ملف صوتي من موبايلك"}
+                  <input type="file" accept="audio/*" style={{display:"none"}} onChange={e=>handleCustomSoundUpload(e,r.id)}/>
+                </label>
+              )}
+              {/* play mode */}
+              <div style={{display:"flex",gap:5,marginTop:6,flexWrap:"wrap"}}>
+                {[["once","مرة واحدة"],["repeat","🔁 يتكرر"],["minute","⏱ كل دقيقة"]].map(([v,l])=>(
+                  <button key={v} onClick={()=>updateReminderMode(r.id,v)} style={{fontSize:11,padding:"3px 9px",borderRadius:8,border:`1px solid ${(r.playMode||"once")===v?T.olive:T.border}`,background:(r.playMode||"once")===v?`${T.olive}15`:T.bg2,color:(r.playMode||"once")===v?T.olive:T.muted,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {/* add new reminder */}
+          <div style={{borderTop:`1px dashed ${T.border}`,paddingTop:12,marginTop:4}}>
+            <div style={{fontSize:13,color:T.green,fontWeight:"bold",marginBottom:10}}>+ منبه جديد</div>
+            <div style={{display:"flex",gap:8,marginBottom:8,flexWrap:"wrap"}}>
+              <select style={{...inputStyle,flex:2,minWidth:120,fontSize:13,padding:"8px 10px"}} value={reminderForm.zikrId} onChange={e=>{ const z=data.azkar.find(a=>a.id===e.target.value); setReminderForm(f=>({...f,zikrId:e.target.value,label:z?z.text:""})); }}>
+                <option value="">اختر الذكر...</option>
+                {data.azkar.map(a=><option key={a.id} value={a.id}>{a.customName?(data.customNames[a.id]?`اسم الله: ${data.customNames[a.id]}`:a.text):a.text}</option>)}
+              </select>
+              <input type="time" value={reminderForm.time} onChange={e=>setReminderForm(f=>({...f,time:e.target.value}))} style={{...inputStyle,flex:1,minWidth:90,fontSize:14,padding:"8px 10px"}}/>
+            </div>
+            <input style={{...inputStyle,marginBottom:8,fontSize:13}} placeholder="نص التنبيه (اختياري)..." value={reminderForm.label} onChange={e=>setReminderForm(f=>({...f,label:e.target.value}))}/>
+            {/* sound type */}
+            <div style={{fontSize:12,color:T.muted,marginBottom:5}}>نوع الصوت</div>
+            <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:8}}>
+              {[["bell","🔔 جرس"],["tasbih","📿 تسبيح"],["simple","🎵 بسيط"],["custom","📁 من موبايلي"],["none","🔕 صامت"]].map(([v,l])=>(
+                <button key={v} onClick={()=>setReminderForm(f=>({...f,sound:v}))} style={{fontSize:12,padding:"5px 10px",borderRadius:9,border:`1.5px solid ${reminderForm.sound===v?T.green:T.border}`,background:reminderForm.sound===v?`${T.green}18`:T.bg2,color:reminderForm.sound===v?T.green:T.muted,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>
+              ))}
+              {reminderForm.sound!=="none"&&reminderForm.sound!=="custom"&&<button onClick={()=>playSound(reminderForm.sound,"once")} style={{fontSize:12,padding:"5px 10px",borderRadius:9,border:`1px solid ${T.border}`,background:T.bg2,color:T.green,cursor:"pointer",fontFamily:"inherit"}}>▶ جرب</button>}
+            </div>
+            {reminderForm.sound==="custom"&&(
+              <label style={{display:"block",marginBottom:8,fontSize:12,color:T.green,cursor:"pointer",padding:"8px 12px",background:`${T.green}0d`,borderRadius:10,border:`1px dashed ${T.green}`,textAlign:"center"}}>
+                {reminderForm.customUrl?"✓ صوت محمّل — اضغط للتغيير":"📂 اضغط لرفع صوت من موبايلك (mp3, m4a, ...)"}
+                <input type="file" accept="audio/*" style={{display:"none"}} onChange={e=>handleCustomSoundUpload(e,null)}/>
+              </label>
+            )}
+            {/* play mode */}
+            <div style={{fontSize:12,color:T.muted,marginBottom:5}}>طريقة التشغيل</div>
+            <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:10}}>
+              {[["once","▶ مرة واحدة"],["repeat","🔁 يتكرر حتى إيقافه"],["minute","⏱ كل دقيقة"]].map(([v,l])=>(
+                <button key={v} onClick={()=>setReminderForm(f=>({...f,playMode:v}))} style={{fontSize:12,padding:"5px 10px",borderRadius:9,border:`1.5px solid ${reminderForm.playMode===v?T.olive:T.border}`,background:reminderForm.playMode===v?`${T.olive}18`:T.bg2,color:reminderForm.playMode===v?T.olive:T.muted,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>
+              ))}
+            </div>
+            <button onClick={addReminder} style={{...btnGreen,padding:"10px"}}>+ إضافة منبه</button>
+          </div>
+
+          {/* Hijri date correction */}
+          <div style={{borderTop:`1px dashed ${T.border}`,paddingTop:12,marginTop:8}}>
+            <div style={{fontSize:12,color:T.muted,marginBottom:6}}>🗓 تصحيح التاريخ الهجري</div>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <span style={{fontSize:13,color:T.text}}>التاريخ الحالي: {hijriStr()}</span>
+              <div style={{display:"flex",gap:4}}>
+                <button onClick={()=>setHijriOffset(o=>o-1)} style={{width:28,height:28,borderRadius:8,border:`1px solid ${T.border}`,background:T.bg2,cursor:"pointer",fontSize:16,color:T.text,display:"flex",alignItems:"center",justifyContent:"center"}}>−</button>
+                <button onClick={()=>setHijriOffset(o=>o+1)} style={{width:28,height:28,borderRadius:8,border:`1px solid ${T.border}`,background:T.bg2,cursor:"pointer",fontSize:16,color:T.text,display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+              </div>
+              {hijriOffset!==0&&<button onClick={()=>setHijriOffset(0)} style={{fontSize:11,color:T.muted,background:"none",border:"none",cursor:"pointer",fontFamily:"inherit"}}>إعادة</button>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isFriday()&&(
+        <div style={{margin:"12px 14px 0",background:"#f5f0e0",border:`1px solid #d4b870`,borderRadius:14,padding:"10px 16px",fontSize:14,color:T.olive,textAlign:"center"}}>
+          ✨ يوم الجمعة المبارك — لا تنسَ أذكار الجمعة
+        </div>
+      )}
+
+      {/* Daily Wisdom Card */}
+      {(() => {
+        const w = getDailyWisdom();
+        const typeColor = w.type==="quran" ? "#3a6b5a" : w.type==="hadith" ? "#4a7c59" : "#6b7a3a";
+        const typeLabel = w.type==="quran" ? "آية كريمة" : w.type==="hadith" ? "حديث شريف" : "حكمة";
+        return (
+          <div style={{margin:"10px 14px 0",...cardStyle,padding:0,overflow:"hidden"}}>
+            <div onClick={()=>setShowWisdom(v=>!v)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"11px 16px",cursor:"pointer",background:`${typeColor}0d`}}>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <span style={{fontSize:16}}>{w.type==="quran"?"📖":w.type==="hadith"?"🌙":"💫"}</span>
+                <span style={{fontSize:14,fontWeight:"bold",color:typeColor}}>{typeLabel} اليوم</span>
+              </div>
+              <ChevSVG open={showWisdom} s={15}/>
+            </div>
+            {showWisdom && (
+              <div style={{padding:"12px 18px 14px",borderTop:`1px solid ${T.border}`}}>
+                <p style={{margin:"0 0 8px",fontSize:17,lineHeight:1.9,color:T.text,textAlign:"center",fontWeight:"bold"}}>
+                  {w.type==="quran" ? `﴿ ${w.text} ﴾` : `" ${w.text} "`}
+                </p>
+                <p style={{margin:0,fontSize:12,color:typeColor,textAlign:"center",opacity:0.85}}>{w.source}</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* period cards */}
+      {data.periods.map(p=>{
+        const pg=getPeriodProg(p);
+        const done=isDone(p.id);
+        const count=getCount(p.id);
+        const isPulsing=pulse===p.id;
+        return (
+          <div key={p.id} style={{...cardStyle,margin:"10px 14px 0",padding:16,transform:isPulsing?"scale(0.98)":"scale(1)",transition:"transform 0.2s"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontSize:15,color:CATEGORIES.period.color,fontWeight:"bold"}}>⏳ {p.text}</span>
+              <span style={{fontSize:12,color:T.muted}}>يوم {pg.elapsed}/{pg.total}</span>
+            </div>
+            <div style={{height:4,background:T.border,borderRadius:2,margin:"8px 0 10px"}}>
+              <div style={{height:"100%",width:`${pg.pct}%`,background:CATEGORIES.period.color,borderRadius:2}}/>
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontSize:12,color:T.muted}}>{count}/{p.count} اليوم • {pg.doneDays} يوم مكتمل</span>
+              <div style={{display:"flex",gap:6}}>
+                {!done&&<button onClick={()=>{setData(prev=>{const nm={...prev.manualDone,[today]:{...(prev.manualDone[today]||{}),[p.id]:true}};return{...prev,manualDone:nm};});}} style={{fontSize:10,color:T.muted,background:"none",border:`1px dashed ${T.border}`,borderRadius:8,padding:"3px 7px",cursor:"pointer",fontFamily:"inherit"}}>✓ أنجزت</button>}
+                <button onClick={()=>tapPeriod(p.id)} disabled={done} style={{padding:"7px 12px",border:`1.5px solid ${done?CATEGORIES.period.color:T.border}`,borderRadius:12,background:done?`${CATEGORIES.period.color}18`:T.bg2,color:done?CATEGORIES.period.color:T.text,cursor:done?"default":"pointer",fontSize:13,fontFamily:"inherit",fontWeight:"bold",display:"flex",alignItems:"center",gap:4}}>
+                  {done?<><CheckSVG s={13}/>تم</>:"اضغط"}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {Object.keys(CATEGORIES).filter(k=>k!=="period").map(renderCat)}
+      <div style={{height:16}}/>
+
+      <div style={navStyle}>
+        <button style={navBtn(true)}><HomeSVG/><span>الرئيسية</span></button>
+        <button style={navBtn(false)} onClick={()=>setScreen("stats")}><StatsSVG/><span>الإحصائيات</span></button>
+        <button style={navBtn(false)} onClick={()=>setScreen("add")}><PlusSVG/><span>إضافة</span></button>
+      </div>
+
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600;700&display=swap');
+        * { box-sizing: border-box; }
+        body { margin: 0; background: ${T.bg}; }
+        input::placeholder { color: ${T.muted}88; }
+        option { background: ${T.card}; color: ${T.text}; }
+        button:active { opacity: 0.8; }
+      `}</style>
+    </div>
+  );
+}
+
+  </script>
+</body>
+</html>
